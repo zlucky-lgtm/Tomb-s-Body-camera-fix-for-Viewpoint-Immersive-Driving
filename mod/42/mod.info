@@ -1,0 +1,10 @@
+name=TombBody First-Person Vehicle Camera Fix (Viewpoint)
+id=TombCarCameraFix
+description=Eliminates first-person camera jitter inside vehicles when using Tomb's Player Body with Project Viewpoint.
+poster=poster.png
+icon=icon.png
+modversion=1.0.0
+require=\ZombieBuddy,\Viewpoint
+loadAfter=\Viewpoint,\ImmersiveDriving,\ViewpointBodycam
+javaJarFile=media/java/client/TombCarCameraFix.jar
+javaPkgName=tombcarfix
