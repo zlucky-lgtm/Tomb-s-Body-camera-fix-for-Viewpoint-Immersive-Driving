@@ -6,7 +6,7 @@ import viewpoint.core.Frame;
 import zombie.characters.IsoPlayer;
 import zombie.vehicles.BaseVehicle;
 
-@Patch(className = "viewpoint.input.SeatedView", methodName = "level")
+@Patch(className = "viewpoint.input.Eye", methodName = "atHead")
 public final class Patch_SeatedEyeFix {
 
     private static volatile boolean failed = false;
@@ -16,13 +16,15 @@ public final class Patch_SeatedEyeFix {
     private static WeakReference<IsoPlayer> lastPlayer = new WeakReference<>(null);
     private static WeakReference<BaseVehicle> lastVehicle = new WeakReference<>(null);
     private static int lastSeat = -1;
+    private static long lastCallNs = 0L;
 
     private static float smoothX, smoothY, smoothZ, smoothLean;
 
-    private static final float DEADZONE = 0.015f;
+    private static final float DEADZONE = 0.005f;
     private static final float DEADZONE_SQ = DEADZONE * DEADZONE;
-    private static final float ALPHA = 0.20f;
+    private static final float SMOOTH_TAU = 0.12f;
     private static final float TELEPORT_DIST_SQ = 1.0f;
+    private static final long RESET_GAP_NS = 250_000_000L;
 
     @Patch.OnExit
     public static void exit(@Patch.AllArguments Object[] args) {
@@ -30,16 +32,32 @@ public final class Patch_SeatedEyeFix {
     }
 
     public static void apply(Object[] args) {
-        if (failed || args == null || args.length < 1 || !(args[0] instanceof Frame)) {
+        if (failed || args == null || args.length < 2 || !(args[1] instanceof Frame)) {
             return;
         }
 
         try {
-            Frame frame = (Frame) args[0];
             IsoPlayer player = IsoPlayer.getInstance();
-            BaseVehicle vehicle = (player != null) ? player.getVehicle() : null;
+            if (player == null || args[0] != player) {
+                return;
+            }
 
-            if (player == null || vehicle == null || frame.onCamera) {
+            long now = System.nanoTime();
+            float dt = 1.0f / 60.0f;
+            if (lastCallNs != 0L) {
+                long elapsedNs = now - lastCallNs;
+                if (elapsedNs > RESET_GAP_NS) {
+                    reset();
+                } else if (elapsedNs > 0L) {
+                    dt = Math.min(0.1f, Math.max(0.001f, elapsedNs * 1.0e-9f));
+                }
+            }
+            lastCallNs = now;
+
+            Frame frame = (Frame) args[1];
+            BaseVehicle vehicle = player.getVehicle();
+
+            if (vehicle == null || frame.onCamera) {
                 reset();
                 return;
             }
@@ -63,7 +81,7 @@ public final class Patch_SeatedEyeFix {
 
             if (!loggedActive) {
                 loggedActive = true;
-                System.out.println("[TombCarCameraFix] Seated camera stabilizer v1.0.0 active.");
+                System.out.println("[TombCarCameraFix] Seated camera stabilizer v1.1.0 active.");
             }
 
             if (!hasPrev) {
@@ -83,23 +101,27 @@ public final class Patch_SeatedEyeFix {
                     smoothY = ey;
                     smoothZ = ez;
                     smoothLean = el;
-                } else if (distSq >= DEADZONE_SQ) {
-                    smoothX += dx * ALPHA;
-                    smoothY += dy * ALPHA;
-                    smoothZ += dz * ALPHA;
+                } else {
+                    float alpha = 1.0f - (float) Math.exp(-dt / SMOOTH_TAU);
+                    if (distSq >= DEADZONE_SQ) {
+                        smoothX += dx * alpha;
+                        smoothY += dy * alpha;
+                        smoothZ += dz * alpha;
+                    }
+                    smoothLean += (el - smoothLean) * alpha;
                 }
-
-                smoothLean += (el - smoothLean) * ALPHA;
             }
 
             frame.eyeX = smoothX;
             frame.eyeY = smoothY;
             frame.eyeZ = smoothZ;
             frame.eyeLean = smoothLean;
-        } catch (Throwable t) {
+        } catch (LinkageError e) {
             failed = true;
             reset();
-            System.out.println("[TombCarCameraFix] Disabled safely due to incompatibility: " + t);
+            System.out.println("[TombCarCameraFix] Disabled safely due to incompatibility: " + e);
+        } catch (Throwable t) {
+            reset();
         }
     }
 
